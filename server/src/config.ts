@@ -1,0 +1,213 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import type { AssetClass, Timeframe, TradingMode } from '../../shared/types.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+export const ROOT_ENV_PATH = path.resolve(__dirname, '../../../.env');
+const SERVER_ENV_PATH = path.resolve(__dirname, '../../.env');
+
+export interface ServerConfig {
+  port: number;
+  clientOrigin: string;
+  defaultSymbol: string;
+  alpacaKeyId: string;
+  alpacaSecretKey: string;
+  tradingBaseUrl: string;
+  dataBaseUrl: string;
+  stockFeed: 'iex' | 'sip';
+  cryptoLoc: string;
+  mode: TradingMode;
+  isConfigured: boolean;
+}
+
+function stripSurroundingQuotes(val: string): string {
+  const trimmed = val.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function stripTrailingSlash(url: string): string {
+  return url.replace(/\/+$/, '');
+}
+
+function readEnvFiles(): void {
+  if (fs.existsSync(ROOT_ENV_PATH)) {
+    dotenv.config({ path: ROOT_ENV_PATH, override: true });
+  }
+  if (fs.existsSync(SERVER_ENV_PATH)) {
+    dotenv.config({ path: SERVER_ENV_PATH, override: true });
+  }
+  dotenv.config();
+}
+
+function computeServerConfig(): ServerConfig {
+  readEnvFiles();
+
+  const rawBaseUrl = stripTrailingSlash(
+    stripSurroundingQuotes(
+      process.env.APCA_API_BASE_URL || 'https://paper-api.alpaca.markets',
+    ),
+  );
+
+  const alpacaKeyId = stripSurroundingQuotes(
+    process.env.APCA_API_KEY_ID ||
+      process.env.ALPACA_API_KEY ||
+      process.env.ALPACA_KEY_ID ||
+      '',
+  );
+  const alpacaSecretKey = stripSurroundingQuotes(
+    process.env.APCA_API_SECRET_KEY ||
+      process.env.ALPACA_SECRET_KEY ||
+      process.env.ALPACA_API_SECRET ||
+      '',
+  );
+
+  const isConfigured =
+    Boolean(alpacaKeyId) &&
+    Boolean(alpacaSecretKey) &&
+    alpacaKeyId !== 'your_alpaca_api_key_id_here' &&
+    alpacaSecretKey !== 'your_alpaca_api_secret_key_here';
+
+  const mode: TradingMode = rawBaseUrl.includes('paper-api') ? 'paper' : 'live';
+
+  const rawFeed = stripSurroundingQuotes(
+    process.env.ALPACA_STOCK_FEED || 'iex',
+  ).toLowerCase();
+  const stockFeed: 'iex' | 'sip' = rawFeed === 'sip' ? 'sip' : 'iex';
+
+  return {
+    port: Number(process.env.PORT || 4000),
+    clientOrigin:
+      stripSurroundingQuotes(process.env.CLIENT_ORIGIN || '') ||
+      'http://localhost:5173',
+    defaultSymbol: (
+      stripSurroundingQuotes(process.env.DEFAULT_SYMBOL || '') || 'BTC/USD'
+    ).toUpperCase(),
+    alpacaKeyId,
+    alpacaSecretKey,
+    tradingBaseUrl: rawBaseUrl,
+    dataBaseUrl: stripTrailingSlash(
+      stripSurroundingQuotes(
+        process.env.APCA_DATA_BASE_URL || 'https://data.alpaca.markets',
+      ),
+    ),
+    stockFeed,
+    cryptoLoc: stripSurroundingQuotes(process.env.ALPACA_CRYPTO_LOC || '') || 'us',
+    mode,
+    isConfigured,
+  };
+}
+
+export const config: ServerConfig = computeServerConfig();
+
+export function reloadConfig(): ServerConfig {
+  const fresh = computeServerConfig();
+  Object.assign(config, fresh);
+  return config;
+}
+
+export function getTradingStreamUrl(tradingBaseUrl: string): string {
+  if (tradingBaseUrl.includes('paper-api')) {
+    return 'wss://paper-api.alpaca.markets/stream';
+  }
+  return 'wss://api.alpaca.markets/stream';
+}
+
+export function getMarketStreamUrl(assetClass: AssetClass): string {
+  if (assetClass === 'crypto') {
+    return `wss://stream.data.alpaca.markets/v1beta3/crypto/${config.cryptoLoc}`;
+  }
+  return `wss://stream.data.alpaca.markets/v2/${config.stockFeed}`;
+}
+
+const CRYPTO_QUOTES = ['USDT', 'USDC', 'USD', 'BTC', 'ETH'];
+const KNOWN_CRYPTO_BASES = new Set([
+  'BTC',
+  'ETH',
+  'SOL',
+  'DOGE',
+  'AVAX',
+  'LINK',
+  'LTC',
+  'XRP',
+  'UNI',
+  'BCH',
+  'AAVE',
+  'DOT',
+  'SHIB',
+  'PEPE',
+  'MATIC',
+  'SUSHI',
+  'CRV',
+  'GRT',
+  'MKR',
+  'YFI',
+  'ADA',
+  'XLM',
+  'ALGO',
+  'XTZ',
+  'BAT',
+  'TRUMP',
+]);
+
+/**
+ * Normalizes user/API symbols for Market Data queries.
+ * Example: "BTC" -> "BTC/USD", "BTCUSD" -> "BTC/USD", "BTC-USD" -> "BTC/USD", "aapl" -> "AAPL".
+ */
+export function normalizeSymbol(rawSymbol: string): {
+  symbol: string;
+  assetClass: AssetClass;
+} {
+  const cleaned = rawSymbol
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '')
+    .replace(/[-_]/g, '/');
+
+  if (cleaned.includes('/')) {
+    return { symbol: cleaned, assetClass: 'crypto' };
+  }
+  if (KNOWN_CRYPTO_BASES.has(cleaned)) {
+    return { symbol: `${cleaned}/USD`, assetClass: 'crypto' };
+  }
+  for (const quote of CRYPTO_QUOTES) {
+    if (cleaned.length > quote.length && cleaned.endsWith(quote)) {
+      const base = cleaned.slice(0, -quote.length);
+      if (KNOWN_CRYPTO_BASES.has(base)) {
+        return { symbol: `${base}/${quote}`, assetClass: 'crypto' };
+      }
+    }
+  }
+  return { symbol: cleaned, assetClass: 'us_equity' };
+}
+
+/**
+ * Compares Trading API symbols (e.g. "BTCUSD") and Data API symbols (e.g. "BTC/USD").
+ */
+export function symbolsMatch(a: string, b: string): boolean {
+  return a.replace('/', '').toUpperCase() === b.replace('/', '').toUpperCase();
+}
+
+export function timeframeToSeconds(tf: Timeframe): number {
+  switch (tf) {
+    case '1Min':
+      return 60;
+    case '5Min':
+      return 300;
+    case '15Min':
+      return 900;
+    case '1Hour':
+      return 3600;
+    case '1Day':
+      return 86400;
+  }
+}

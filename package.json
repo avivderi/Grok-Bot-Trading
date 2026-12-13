@@ -1,0 +1,17 @@
+{
+  "name": "alpaca-realtime-terminal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local full-stack real-time Alpaca trading terminal with TradingView lightweight-charts",
+  "scripts": {
+    "install:all": "npm --prefix server install && npm --prefix client install",
+    "dev": "npx concurrently -k -n SERVER,CLIENT -c cyan,green \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix server run build && npm --prefix client run build",
+    "start": "npm --prefix server run start"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
