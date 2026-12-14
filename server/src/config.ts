@@ -43,11 +43,13 @@ function stripTrailingSlash(url: string): string {
 }
 
 function readEnvFiles(): void {
+  if (fs.existsSync(SERVER_ENV_PATH)) {
+    console.warn(
+      `[Config WARNING] Ignoring ${SERVER_ENV_PATH} — only root .env (${ROOT_ENV_PATH}) is loaded.`,
+    );
+  }
   if (fs.existsSync(ROOT_ENV_PATH)) {
     dotenv.config({ path: ROOT_ENV_PATH, override: true });
-  }
-  if (fs.existsSync(SERVER_ENV_PATH)) {
-    dotenv.config({ path: SERVER_ENV_PATH, override: true });
   }
   dotenv.config();
 }
