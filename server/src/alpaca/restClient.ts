@@ -17,6 +17,19 @@ import { config, timeframeToSeconds } from '../config.js';
 
 let assetsCache: { data: AlpacaAsset[]; fetchedAt: number } | null = null;
 
+export function mapAlpacaStatusToHebrew(status: number): string {
+  if (status === 401 || status === 403) {
+    return 'מפתחות Alpaca לא תקינים או לא תואמים לכתובת (דמו/אמיתי). בדוק את קובץ .env';
+  }
+  if (status === 429) {
+    return 'יותר מדי בקשות, מנסה שוב';
+  }
+  if (status >= 500) {
+    return 'שירות Alpaca אינו זמין כרגע';
+  }
+  return 'שגיאה בתקשורת מול Alpaca';
+}
+
 export class AlpacaApiError extends Error {
   status: number;
   code?: number;
@@ -55,9 +68,9 @@ async function alpacaFetch<T>(url: string): Promise<T> {
 
   if (!res.ok) {
     const errObj = (json ?? {}) as { message?: string; code?: number };
-    const message =
-      errObj.message || `Alpaca REST error (${res.status}): ${text || res.statusText}`;
-    throw new AlpacaApiError(message, res.status, errObj.code);
+    const safeDetail = errObj.message || res.statusText || `HTTP ${res.status}`;
+    console.error(`[Alpaca REST ${res.status}] ${url.split('?')[0]}: ${safeDetail}`);
+    throw new AlpacaApiError(mapAlpacaStatusToHebrew(res.status), res.status, errObj.code);
   }
 
   return json as T;
