@@ -329,6 +329,7 @@ export default function App() {
               positions={positions}
               openOrders={orders}
               allOrders={allOrders}
+              tradeGroups={tradeGroups}
               configured={upstreamStatus?.configured ?? false}
               onOpenSymbolChart={openSymbolOnChart}
               onNavigate={(target) => setActiveScreen(target)}

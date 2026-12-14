@@ -14,8 +14,10 @@ import type {
   AlpacaPortfolioHistory,
   AlpacaPosition,
   PortfolioPeriod,
+  TradeGroup,
   TradingMode,
 } from '../../../shared/types';
+import { computeTradeStats } from '../utils/tradeStats';
 import {
   formatCurrency,
   formatDateTimeET,
@@ -42,6 +44,7 @@ interface OverviewScreenProps {
   positions: AlpacaPosition[];
   openOrders: AlpacaOrder[];
   allOrders: AlpacaOrder[];
+  tradeGroups?: TradeGroup[];
   configured: boolean;
   onOpenSymbolChart: (symbol: string) => void;
   onNavigate: (screen: 'chart' | 'positions' | 'orders') => void;
@@ -53,10 +56,16 @@ export const OverviewScreen = memo(function OverviewScreen({
   positions,
   openOrders,
   allOrders,
+  tradeGroups = [],
   configured,
   onOpenSymbolChart,
   onNavigate,
 }: OverviewScreenProps) {
+  const stats = useMemo(() => computeTradeStats(tradeGroups), [tradeGroups]);
+  const openTradesCount = useMemo(
+    () => tradeGroups.filter((g) => g.status === 'open').length,
+    [tradeGroups],
+  );
   const [period, setPeriod] = useState<PortfolioPeriod>('1M');
   const [history, setHistory] = useState<AlpacaPortfolioHistory | null>(null);
   const [historyLoading, setHistoryLoading] = useState<boolean>(false);
@@ -222,6 +231,57 @@ export const OverviewScreen = memo(function OverviewScreen({
             <Layers size={15} />
             <span>כל הפקודות ({allOrders.length})</span>
           </button>
+        </div>
+      </div>
+
+      {/* Trade Stats KPI Cards */}
+      <div className="kpi-grid">
+        <div className="kpi-card">
+          <span className="kpi-label">אחוז הצלחה (Win Rate)</span>
+          <span className="kpi-value num">
+            {stats.totalClosed > 0 ? `${stats.winRate.toFixed(1)}%` : '—'}
+          </span>
+          <span className="kpi-meta">
+            {stats.totalClosed > 0 ? `${stats.wins} נצחונות · ${stats.losses} הפסדים` : 'אין עסקאות סגורות'}
+          </span>
+        </div>
+
+        <div className="kpi-card">
+          <span className="kpi-label">ממוצע R</span>
+          <span
+            className={`kpi-value num ${
+              stats.avgR === null ? '' : stats.avgR >= 0 ? 'text-profit' : 'text-loss'
+            }`}
+          >
+            {stats.avgR !== null ? `${stats.avgR >= 0 ? '+' : ''}${stats.avgR.toFixed(2)}R` : '—'}
+          </span>
+          <span className="kpi-meta">יחס סיכון/תשואה ממוצע</span>
+        </div>
+
+        <div className="kpi-card">
+          <span className="kpi-label">הכי טובה / הכי גרועה</span>
+          <span className="kpi-value num" style={{ fontSize: '1.05rem' }}>
+            <span className={stats.bestTradePnl !== null && stats.bestTradePnl >= 0 ? 'text-profit' : ''}>
+              {stats.bestTradePnl !== null ? formatSignedCurrency(stats.bestTradePnl) : '—'}
+            </span>
+            {' / '}
+            <span className={stats.worstTradePnl !== null && stats.worstTradePnl < 0 ? 'text-loss' : ''}>
+              {stats.worstTradePnl !== null ? formatSignedCurrency(stats.worstTradePnl) : '—'}
+            </span>
+          </span>
+          <span className="kpi-meta">מתוך {stats.totalClosed} עסקאות סגורות</span>
+        </div>
+
+        <div className="kpi-card">
+          <span className="kpi-label">עסקאות פתוחות / P&amp;L ממומש</span>
+          <span
+            className={`kpi-value num ${
+              stats.totalClosed === 0 ? '' : stats.realizedPnl >= 0 ? 'text-profit' : 'text-loss'
+            }`}
+          >
+            {stats.totalClosed > 0 ? formatSignedCurrency(stats.realizedPnl) : '—'}
+          </span>
+          <span className="kpi-meta">{openTradesCount} עסקאות פתוחות כעת</span>
         </div>
       </div>
 

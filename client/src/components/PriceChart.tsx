@@ -28,6 +28,7 @@ import {
   ArrowDown,
   ArrowUp,
   Bot,
+  Layers,
   CandlestickChart,
   Eye,
   EyeOff,
@@ -77,6 +78,42 @@ export interface GrokChartTrade {
 export interface PriceChartHandle {
   focusTimestamp: (unixSec: number) => void;
   fitContent: () => void;
+}
+
+export interface ChartLayersState {
+  entriesExits: boolean;
+  stopTarget: boolean;
+  openPositionPnl: boolean;
+  pendingOrders: boolean;
+  closedTrades: boolean;
+  grokOnly: boolean;
+}
+
+const DEFAULT_LAYERS: ChartLayersState = {
+  entriesExits: true,
+  stopTarget: true,
+  openPositionPnl: true,
+  pendingOrders: true,
+  closedTrades: true,
+  grokOnly: false,
+};
+
+function loadLayersState(): ChartLayersState {
+  try {
+    const raw = localStorage.getItem('grok_chart_layers');
+    if (!raw) return DEFAULT_LAYERS;
+    const parsed = JSON.parse(raw) as Partial<ChartLayersState>;
+    return {
+      entriesExits: parsed.entriesExits ?? true,
+      stopTarget: parsed.stopTarget ?? true,
+      openPositionPnl: parsed.openPositionPnl ?? true,
+      pendingOrders: parsed.pendingOrders ?? true,
+      closedTrades: parsed.closedTrades ?? true,
+      grokOnly: parsed.grokOnly ?? false,
+    };
+  } catch {
+    return DEFAULT_LAYERS;
+  }
 }
 
 interface PriceChartProps {
@@ -194,6 +231,8 @@ export const PriceChart = memo(
     const areaMarkersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
     const priceLinesRef = useRef<IPriceLine[]>([]);
     const overlayPrimitiveRef = useRef<TradeOverlayPrimitive | null>(null);
+    const [layersOpen, setLayersOpen] = useState<boolean>(false);
+    const [layers, setLayers] = useState<ChartLayersState>(loadLayersState);
 
     useEffect(() => {
       const prim = overlayPrimitiveRef.current;
@@ -203,7 +242,10 @@ export const PriceChart = memo(
 
       for (const g of tradeGroups) {
         if (g.symbol !== symbol.toUpperCase()) continue;
+        if (layers.grokOnly && g.source !== 'grok') continue;
         if (g.status !== 'open' && g.status !== 'closed') continue;
+        if (g.status === 'open' && !layers.openPositionPnl) continue;
+        if (g.status === 'closed' && !layers.closedTrades) continue;
         const entryPrice = g.entry.fillPrice ?? g.entry.limit;
         if (!entryPrice || !g.entry.time) continue;
 
@@ -214,7 +256,7 @@ export const PriceChart = memo(
             : nowSec;
 
         let rRatio: string | undefined;
-        if (g.stop?.price && g.target?.price) {
+        if (layers.stopTarget && g.stop?.price && g.target?.price) {
           const risk = Math.abs(entryPrice - g.stop.price);
           const reward = Math.abs(g.target.price - entryPrice);
           if (risk > 0) rRatio = `1:${(reward / risk).toFixed(1)}`;
@@ -222,7 +264,7 @@ export const PriceChart = memo(
 
         let livePnlText: string | undefined;
         let livePnlPositive: boolean | undefined;
-        if (g.status === 'open' && livePrice !== null && livePrice > 0) {
+        if (g.status === 'open' && layers.openPositionPnl && livePrice !== null && livePrice > 0) {
           const diff = g.side === 'long' ? livePrice - entryPrice : entryPrice - livePrice;
           const abs = diff * g.entry.qty;
           const pct = (diff / entryPrice) * 100;
@@ -238,9 +280,9 @@ export const PriceChart = memo(
           entryTime,
           endTime,
           entryPrice,
-          stopPrice: g.stop?.price,
-          targetPrice: g.target?.price,
-          exitPrice: g.exit?.fillPrice,
+          stopPrice: layers.stopTarget ? g.stop?.price : undefined,
+          targetPrice: layers.stopTarget ? g.target?.price : undefined,
+          exitPrice: layers.entriesExits ? g.exit?.fillPrice : undefined,
           rRatio,
           livePnlText,
           livePnlPositive,
@@ -249,7 +291,7 @@ export const PriceChart = memo(
       }
 
       prim.setItems(items);
-    }, [tradeGroups, symbol, livePrice]);
+    }, [tradeGroups, symbol, livePrice, layers]);
     const candlesCacheRef = useRef<CandlePoint[]>([]);
     const tradesByCandleRef = useRef<Map<number, GrokChartTrade[]>>(new Map());
 
@@ -257,6 +299,18 @@ export const PriceChart = memo(
     const [showMarkers, setShowMarkers] = useState<boolean>(true);
     const [hoverInfo, setHoverInfo] = useState<HoverCandleInfo | null>(null);
     const [visibleMarkerCount, setVisibleMarkerCount] = useState<number>(0);
+
+    const updateLayer = <K extends keyof ChartLayersState>(key: K, value: ChartLayersState[K]) => {
+      setLayers((prev) => {
+        const next = { ...prev, [key]: value };
+        try {
+          localStorage.setItem('grok_chart_layers', JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+    };
 
     const applyMarkersAndLines = useCallback(() => {
       const candleSeries = candleSeriesRef.current;
@@ -269,7 +323,7 @@ export const PriceChart = memo(
       const tfSec = timeframeSeconds(timeframe);
       const mapByTime = new Map<number, GrokChartTrade[]>();
 
-      if (!showMarkers || candles.length === 0) {
+      if (!showMarkers || !layers.entriesExits || candles.length === 0) {
         candleMarkers.setMarkers([]);
         areaMarkers.setMarkers([]);
         tradesByCandleRef.current = mapByTime;
@@ -313,7 +367,7 @@ export const PriceChart = memo(
       priceLinesRef.current = [];
 
       // Draw avg entry price line if holding an open position
-      if (position) {
+      if (layers.openPositionPnl && position) {
         const entry = Number(position.avg_entry_price);
         if (Number.isFinite(entry) && entry > 0) {
           const line = candleSeries.createPriceLine({
@@ -329,21 +383,23 @@ export const PriceChart = memo(
       }
 
       // Draw open limit/stop order price lines
-      for (const ord of openOrders) {
-        const targetPrice = Number(ord.limit_price || ord.stop_price);
-        if (!Number.isFinite(targetPrice) || targetPrice <= 0) continue;
-        const isBuy = ord.side === 'buy';
-        const line = candleSeries.createPriceLine({
-          price: targetPrice,
-          color: isBuy ? '#15715f' : '#b3402f',
-          lineWidth: 1,
-          lineStyle: LineStyle.Dotted,
-          axisLabelVisible: true,
-          title: `פקודה פתוחה (${isBuy ? 'קנייה' : 'מכירה'})`,
-        });
-        priceLinesRef.current.push(line);
+      if (layers.pendingOrders) {
+        for (const ord of openOrders) {
+          const targetPrice = Number(ord.limit_price || ord.stop_price);
+          if (!Number.isFinite(targetPrice) || targetPrice <= 0) continue;
+          const isBuy = ord.side === 'buy';
+          const line = candleSeries.createPriceLine({
+            price: targetPrice,
+            color: isBuy ? '#15715f' : '#b3402f',
+            lineWidth: 1,
+            lineStyle: LineStyle.Dotted,
+            axisLabelVisible: true,
+            title: `פקודה פתוחה (${isBuy ? 'קנייה' : 'מכירה'})`,
+          });
+          priceLinesRef.current.push(line);
+        }
       }
-    }, [openOrders, position, showMarkers, timeframe, trades]);
+    }, [openOrders, position, showMarkers, layers.openPositionPnl, layers.pendingOrders, layers.entriesExits, timeframe, trades]);
 
     useImperativeHandle(
       ref,
@@ -673,6 +729,100 @@ export const PriceChart = memo(
 
             {chartEngine === 'grok' && (
               <>
+                <div style={{ position: 'relative' }}>
+                  <button
+                    type="button"
+                    className={`btn-secondary ${layersOpen ? 'active' : ''}`}
+                    onClick={() => setLayersOpen((v) => !v)}
+                    title="שכבות גרף"
+                    style={{ padding: '5px 10px', fontSize: '0.75rem' }}
+                  >
+                    <Layers size={14} />
+                    <span>שכבות</span>
+                  </button>
+
+                  {layersOpen && (
+                    <div
+                      className="card"
+                      style={{
+                        position: 'absolute',
+                        top: 'calc(100% + 6px)',
+                        left: 0,
+                        zIndex: 50,
+                        minWidth: 230,
+                        padding: '10px 12px',
+                        boxShadow: '0 8px 24px rgba(0,0,0,0.14)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        fontSize: '0.78rem',
+                      }}
+                    >
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={layers.entriesExits}
+                          onChange={(e) => updateLayer('entriesExits', e.target.checked)}
+                        />
+                        <span>כניסות ויציאות</span>
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={layers.stopTarget}
+                          onChange={(e) => updateLayer('stopTarget', e.target.checked)}
+                        />
+                        <span>סטופ ויעד</span>
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={layers.openPositionPnl}
+                          onChange={(e) => updateLayer('openPositionPnl', e.target.checked)}
+                        />
+                        <span>פוזיציה פתוחה ו-P&amp;L חי</span>
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={layers.pendingOrders}
+                          onChange={(e) => updateLayer('pendingOrders', e.target.checked)}
+                        />
+                        <span>פקודות ממתינות</span>
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={layers.closedTrades}
+                          onChange={(e) => updateLayer('closedTrades', e.target.checked)}
+                        />
+                        <span>עסקאות סגורות</span>
+                      </label>
+                      <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <span>מקור:</span>
+                        <div className="segmented-control" role="group" aria-label="סינון מקור">
+                          <button
+                            type="button"
+                            className={`seg-btn ${!layers.grokOnly ? 'active' : ''}`}
+                            onClick={() => updateLayer('grokOnly', false)}
+                            style={{ padding: '2px 8px', fontSize: '0.72rem' }}
+                          >
+                            הכל
+                          </button>
+                          <button
+                            type="button"
+                            className={`seg-btn ${layers.grokOnly ? 'active' : ''}`}
+                            onClick={() => updateLayer('grokOnly', true)}
+                            style={{ padding: '2px 8px', fontSize: '0.72rem' }}
+                          >
+                            Grok בלבד
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <button
                   type="button"
                   className="btn-secondary"
@@ -836,7 +986,13 @@ export const PriceChart = memo(
             }}
           />
           {chartEngine === 'tradingview' && (
-            <TradingViewWidget symbol={symbol} timeframe={timeframe} />
+            <TradingViewWidget
+              symbol={symbol}
+              timeframe={timeframe}
+              tradeGroups={tradeGroups}
+              livePrice={livePrice}
+              position={position}
+            />
           )}
           {chartEngine === 'grok' && !hasCandles && (
             <div className="chart-empty-overlay" style={{ pointerEvents: 'auto' }}>
