@@ -536,21 +536,21 @@ export const ChartWorkspace = memo(function ChartWorkspace({
                   <div className="empty-state">ממתין לעסקאות שוק חיות עבור {symbol}...</div>
                 ) : (
                   tape.map((item) => (
-                    <div key={item.id} className={`tape-row num ${item.sideHint}`}>
+                    <div key={item.id} className={`tape-row ${item.sideHint}`}>
                       <span
-                        className={
+                        className={`num ${
                           item.sideHint === 'buy'
                             ? 'text-profit'
                             : item.sideHint === 'sell'
                               ? 'text-loss'
                               : ''
-                        }
+                        }`}
                         style={{ fontWeight: 600 }}
                       >
                         ${formatPrice(item.price)}
                       </span>
-                      <span>{formatSize(item.size)}</span>
-                      <span className="text-muted">{formatTime(item.timestamp)}</span>
+                      <span className="num">{formatSize(item.size)}</span>
+                      <span className="text-muted num">{formatTime(item.timestamp)}</span>
                     </div>
                   ))
                 )}
