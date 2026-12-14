@@ -11,7 +11,7 @@
     "build": "npm --prefix server run build && npm --prefix client run build",
     "start": "npm --prefix server run start",
     "typecheck": "npm --prefix server exec tsc -- --noEmit && npm --prefix client exec tsc -- -b --noEmit",
-    "test": "npx --prefix server vitest run server/src/tradeModel.test.ts client/src/utils/tradingViewSymbol.test.ts client/src/utils/tradeStats.test.ts",
+    "test": "npx --prefix server vitest run server/src/config.test.ts server/src/tradeModel.test.ts server/src/alpaca/tradeWs.test.ts client/src/utils/tradingViewSymbol.test.ts client/src/utils/tradeStats.test.ts",
     "check:readonly": "! grep -rnE \"method:[[:space:]]*['\\\"](POST|PUT|PATCH|DELETE)['\\\"]|app\\.(post|put|patch|delete)\\(\" server/src/"
   },
   "devDependencies": {

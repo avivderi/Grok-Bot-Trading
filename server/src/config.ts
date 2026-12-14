@@ -7,8 +7,26 @@ import type { AssetClass, Timeframe, TradingMode } from '../../shared/types.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const ROOT_ENV_PATH = path.resolve(__dirname, '../../../.env');
-const SERVER_ENV_PATH = path.resolve(__dirname, '../../.env');
+function findRepoRoot(startDir: string): string {
+  let dir = startDir;
+  while (true) {
+    if (
+      fs.existsSync(path.join(dir, 'server', 'package.json')) &&
+      fs.existsSync(path.join(dir, 'package.json'))
+    ) {
+      return dir;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      return path.resolve(startDir, '../..');
+    }
+    dir = parent;
+  }
+}
+
+export const REPO_ROOT = findRepoRoot(__dirname);
+export const ROOT_ENV_PATH = path.join(REPO_ROOT, '.env');
+const SERVER_ENV_PATH = path.join(REPO_ROOT, 'server', '.env');
 
 export interface ServerConfig {
   port: number;
@@ -42,20 +60,40 @@ function stripTrailingSlash(url: string): string {
   return url.replace(/\/+$/, '');
 }
 
-function readEnvFiles(): void {
-  if (fs.existsSync(SERVER_ENV_PATH)) {
-    console.warn(
-      `[Config WARNING] Ignoring ${SERVER_ENV_PATH} — only root .env (${ROOT_ENV_PATH}) is loaded.`,
-    );
-  }
-  if (fs.existsSync(ROOT_ENV_PATH)) {
-    dotenv.config({ path: ROOT_ENV_PATH, override: true });
-  }
-  dotenv.config();
+function stripBomAndCr(raw: string): string {
+  return raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 }
 
-function computeServerConfig(): ServerConfig {
-  readEnvFiles();
+function readEnvFiles(envPath: string = ROOT_ENV_PATH): void {
+  if (fs.existsSync(SERVER_ENV_PATH) && SERVER_ENV_PATH !== envPath) {
+    console.warn(
+      `[Config WARNING] Ignoring ${SERVER_ENV_PATH} — only root .env (${envPath}) is loaded.`,
+    );
+  }
+  if (fs.existsSync(envPath)) {
+    const raw = fs.readFileSync(envPath, 'utf8');
+    const parsed = dotenv.parse(stripBomAndCr(raw));
+    for (const [key, value] of Object.entries(parsed)) {
+      process.env[key] = value;
+    }
+  }
+}
+
+export function getMissingEnvMessage(cfg: Pick<ServerConfig, 'alpacaKeyId' | 'alpacaSecretKey'> = config, envPath: string = ROOT_ENV_PATH): string {
+  const missing: string[] = [];
+  if (!cfg.alpacaKeyId || cfg.alpacaKeyId === 'your_alpaca_api_key_id_here') {
+    missing.push('APCA_API_KEY_ID');
+  }
+  if (!cfg.alpacaSecretKey || cfg.alpacaSecretKey === 'your_alpaca_api_secret_key_here') {
+    missing.push('APCA_API_SECRET_KEY');
+  }
+  if (missing.length === 0) return '';
+  const label = missing.length === 1 ? 'חסר' : 'חסרים';
+  return `מפתחות ה-API של Alpaca טרם הוגדרו בקובץ ${envPath}. ${label}: ${missing.join(', ')}.`;
+}
+
+export function computeServerConfig(envPath: string = ROOT_ENV_PATH): ServerConfig {
+  readEnvFiles(envPath);
 
   const rawBaseUrl = stripTrailingSlash(
     stripSurroundingQuotes(

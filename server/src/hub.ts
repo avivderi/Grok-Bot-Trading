@@ -30,6 +30,7 @@ import { buildTradeGroups, tagOrderSource } from './tradeModel.js';
 import {
   ROOT_ENV_PATH,
   config,
+  getMissingEnvMessage,
   normalizeSymbol,
   reloadConfig,
   symbolsMatch,
@@ -85,8 +86,7 @@ export class MarketHub {
     }, 60_000);
 
     if (!config.isConfigured) {
-      this.lastWarning =
-        'מפתחות ה-API של Alpaca טרם הוגדרו בקובץ .env. יש להזין APCA_API_KEY_ID ו-APCA_API_SECRET_KEY ולשמור את הקובץ (Ctrl+S).';
+      this.lastWarning = getMissingEnvMessage();
       return;
     }
 
@@ -127,8 +127,7 @@ export class MarketHub {
       this.positions = [];
       this.orders = [];
       this.allOrders = [];
-      this.lastWarning =
-        'מפתחות ה-API של Alpaca טרם הוגדרו בקובץ .env. יש להזין APCA_API_KEY_ID ו-APCA_API_SECRET_KEY ולשמור את הקובץ (Ctrl+S).';
+      this.lastWarning = getMissingEnvMessage();
       this.tradeWs.reconnect();
       this.marketWs.reconnectAll();
       this.broadcast({ type: 'status', status: this.getStatus() });

@@ -11,6 +11,28 @@ interface TradingStreamMsg {
   data: Record<string, unknown>;
 }
 
+export function buildTradeAuthPayload(key: string, secret: string) {
+  return {
+    action: 'auth' as const,
+    key,
+    secret,
+  };
+}
+
+function rawDataToUtf8(raw: WebSocket.RawData): string {
+  if (typeof raw === 'string') return raw;
+  if (Buffer.isBuffer(raw)) return raw.toString('utf8');
+  if (Array.isArray(raw)) return Buffer.concat(raw).toString('utf8');
+  return Buffer.from(raw).toString('utf8');
+}
+
+function redactSecrets(text: string): string {
+  let out = text;
+  if (config.alpacaKeyId) out = out.split(config.alpacaKeyId).join('***KEY***');
+  if (config.alpacaSecretKey) out = out.split(config.alpacaSecretKey).join('***SECRET***');
+  return out;
+}
+
 export class TradeWsManager extends EventEmitter {
   private ws: WebSocket | null = null;
   private status: StreamConnectionStatus = 'disconnected';
@@ -42,18 +64,12 @@ export class TradeWsManager extends EventEmitter {
     this.ws = ws;
 
     ws.on('open', () => {
-      this.sendJson({
-        action: 'auth',
-        data: {
-          key: config.alpacaKeyId,
-          secret: config.alpacaSecretKey,
-        },
-      });
+      this.sendJson(buildTradeAuthPayload(config.alpacaKeyId, config.alpacaSecretKey));
     });
 
     ws.on('message', (raw) => {
       // Alpaca Trading WebSocket sends binary frames containing UTF-8 JSON
-      const text = Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw);
+      const text = rawDataToUtf8(raw);
       let msg: TradingStreamMsg;
       try {
         msg = JSON.parse(text) as TradingStreamMsg;
@@ -64,6 +80,7 @@ export class TradeWsManager extends EventEmitter {
       if (msg.stream === 'authorization') {
         const authStatus = msg.data?.status;
         if (authStatus === 'authorized') {
+          this.authFailed = false;
           this.reconnectAttempt = 0;
           this.updateStatus('connected', null);
           this.sendJson({
@@ -74,6 +91,7 @@ export class TradeWsManager extends EventEmitter {
           });
         } else {
           this.authFailed = true;
+          console.error('[tradeWs] authorization failed:', redactSecrets(text));
           this.updateStatus('error', 'הזדהות נכשלה — עדכן מפתחות');
           ws.close();
         }
