@@ -15,6 +15,7 @@ import type {
   LiveMarketState,
   TapeTrade,
   Timeframe,
+  TradeGroup,
 } from '../../../shared/types';
 import type { ChartListener } from '../hooks/useMarketSocket';
 import {
@@ -45,6 +46,7 @@ interface ChartWorkspaceProps {
   positions: AlpacaPosition[];
   openOrders: AlpacaOrder[];
   allOrders: AlpacaOrder[];
+  tradeGroups?: TradeGroup[];
   candles: CandlePoint[];
   hasCandles: boolean;
   configured: boolean;
@@ -117,6 +119,7 @@ export const ChartWorkspace = memo(function ChartWorkspace({
   positions,
   openOrders,
   allOrders,
+  tradeGroups = [],
   candles,
   hasCandles,
   configured,
@@ -320,6 +323,8 @@ export const ChartWorkspace = memo(function ChartWorkspace({
           chartEngine={chartEngine}
           onChangeChartEngine={handleChangeChartEngine}
           trades={displayedTrades}
+          tradeGroups={tradeGroups}
+          livePrice={market?.lastPrice ?? null}
           position={activePosition}
           openOrders={symbolOpenOrders}
           showDemoPreview={showDemoPreview}

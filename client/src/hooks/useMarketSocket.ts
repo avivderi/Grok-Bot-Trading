@@ -12,6 +12,7 @@ import type {
   StreamConnectionStatus,
   TapeTrade,
   Timeframe,
+  TradeGroup,
   TradeUpdateNotice,
   UpstreamStatus,
 } from '../../../shared/types';
@@ -34,6 +35,7 @@ export function useMarketSocket() {
   const [positions, setPositions] = useState<AlpacaPosition[]>([]);
   const [orders, setOrders] = useState<AlpacaOrder[]>([]);
   const [allOrders, setAllOrders] = useState<AlpacaOrder[]>([]);
+  const [tradeGroups, setTradeGroups] = useState<TradeGroup[]>([]);
   const [clock, setClock] = useState<AlpacaClock | null>(null);
   const [upstreamStatus, setUpstreamStatus] = useState<UpstreamStatus | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
@@ -153,6 +155,7 @@ export function useMarketSocket() {
             setPositions(msg.positions);
             setOrders(msg.orders);
             setAllOrders(msg.allOrders ?? msg.orders);
+            setTradeGroups(msg.tradeGroups ?? []);
             setClock(msg.clock);
             setUpstreamStatus(msg.status);
             setWarning(msg.warning ?? null);
@@ -260,6 +263,9 @@ export function useMarketSocket() {
             break;
           }
 
+          case 'trade_model':
+            setTradeGroups(msg.tradeGroups);
+            break;
           case 'clock': {
             setClock(msg.clock);
             break;
@@ -318,6 +324,7 @@ export function useMarketSocket() {
     positions,
     orders,
     allOrders,
+    tradeGroups,
     clock,
     upstreamStatus,
     warning,

@@ -41,8 +41,10 @@ import type {
   AlpacaPosition,
   CandlePoint,
   Timeframe,
+  TradeGroup,
 } from '../../../shared/types';
 import type { ChartEvent, ChartListener } from '../hooks/useMarketSocket';
+import { TradeOverlayPrimitive, type OverlayBoxItem } from './TradeOverlayPrimitive';
 import {
   formatDateTimeET,
   formatDateTimeIL,
@@ -85,6 +87,8 @@ interface PriceChartProps {
   chartEngine: 'grok' | 'tradingview';
   onChangeChartEngine: (engine: 'grok' | 'tradingview') => void;
   trades: GrokChartTrade[];
+  tradeGroups?: TradeGroup[];
+  livePrice?: number | null;
   position: AlpacaPosition | null;
   openOrders: AlpacaOrder[];
   showDemoPreview: boolean;
@@ -168,6 +172,8 @@ export const PriceChart = memo(
       chartEngine,
       onChangeChartEngine,
       trades,
+      tradeGroups = [],
+      livePrice = null,
       position,
       openOrders,
       showDemoPreview,
@@ -187,6 +193,63 @@ export const PriceChart = memo(
     const candleMarkersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
     const areaMarkersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
     const priceLinesRef = useRef<IPriceLine[]>([]);
+    const overlayPrimitiveRef = useRef<TradeOverlayPrimitive | null>(null);
+
+    useEffect(() => {
+      const prim = overlayPrimitiveRef.current;
+      if (!prim) return;
+      const nowSec = Math.floor(Date.now() / 1000) as UTCTimestamp;
+      const items: OverlayBoxItem[] = [];
+
+      for (const g of tradeGroups) {
+        if (g.symbol !== symbol.toUpperCase()) continue;
+        if (g.status !== 'open' && g.status !== 'closed') continue;
+        const entryPrice = g.entry.fillPrice ?? g.entry.limit;
+        if (!entryPrice || !g.entry.time) continue;
+
+        const entryTime = Math.floor(new Date(g.entry.time).getTime() / 1000) as UTCTimestamp;
+        const endTime =
+          g.status === 'closed' && g.exit?.time
+            ? (Math.floor(new Date(g.exit.time).getTime() / 1000) as UTCTimestamp)
+            : nowSec;
+
+        let rRatio: string | undefined;
+        if (g.stop?.price && g.target?.price) {
+          const risk = Math.abs(entryPrice - g.stop.price);
+          const reward = Math.abs(g.target.price - entryPrice);
+          if (risk > 0) rRatio = `1:${(reward / risk).toFixed(1)}`;
+        }
+
+        let livePnlText: string | undefined;
+        let livePnlPositive: boolean | undefined;
+        if (g.status === 'open' && livePrice !== null && livePrice > 0) {
+          const diff = g.side === 'long' ? livePrice - entryPrice : entryPrice - livePrice;
+          const abs = diff * g.entry.qty;
+          const pct = (diff / entryPrice) * 100;
+          livePnlPositive = abs >= 0;
+          const sign = abs >= 0 ? '+' : '';
+          livePnlText = `${sign}$${abs.toFixed(2)} · ${sign}${pct.toFixed(1)}%`;
+        }
+
+        items.push({
+          id: g.id,
+          status: g.status,
+          side: g.side,
+          entryTime,
+          endTime,
+          entryPrice,
+          stopPrice: g.stop?.price,
+          targetPrice: g.target?.price,
+          exitPrice: g.exit?.fillPrice,
+          rRatio,
+          livePnlText,
+          livePnlPositive,
+          closedProfit: g.pnl ? g.pnl.abs >= 0 : undefined,
+        });
+      }
+
+      prim.setItems(items);
+    }, [tradeGroups, symbol, livePrice]);
     const candlesCacheRef = useRef<CandlePoint[]>([]);
     const tradesByCandleRef = useRef<Map<number, GrokChartTrade[]>>(new Map());
 
@@ -361,7 +424,27 @@ export const PriceChart = memo(
         borderVisible: false,
         wickUpColor: '#15715f',
         wickDownColor: '#b3402f',
+        autoscaleInfoProvider: (original: () => { priceRange: { minValue: number; maxValue: number } } | null) => {
+          const res = original();
+          const items = overlayPrimitiveRef.current?.items ?? [];
+          if (!res || items.length === 0) return res;
+          let { minValue, maxValue } = res.priceRange;
+          for (const it of items) {
+            if (it.stopPrice !== undefined) {
+              minValue = Math.min(minValue, it.stopPrice);
+              maxValue = Math.max(maxValue, it.stopPrice);
+            }
+            if (it.targetPrice !== undefined) {
+              minValue = Math.min(minValue, it.targetPrice);
+              maxValue = Math.max(maxValue, it.targetPrice);
+            }
+          }
+          return { priceRange: { minValue, maxValue } };
+        },
       });
+      const overlayPrimitive = new TradeOverlayPrimitive();
+      candleSeries.attachPrimitive(overlayPrimitive);
+      overlayPrimitiveRef.current = overlayPrimitive;
 
       const areaSeries = chart.addSeries(AreaSeries, {
         lineColor: '#0a332c',

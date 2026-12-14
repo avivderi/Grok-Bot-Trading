@@ -49,6 +49,7 @@ export default function App() {
     positions,
     orders,
     allOrders,
+    tradeGroups,
     clock,
     upstreamStatus,
     warning,
@@ -309,6 +310,7 @@ export default function App() {
               positions={positions}
               openOrders={orders}
               allOrders={allOrders}
+              tradeGroups={tradeGroups}
               candles={candles}
               hasCandles={hasCandles}
               configured={upstreamStatus?.configured ?? false}
