@@ -5,6 +5,7 @@ import type {
   AlpacaAccount,
   AlpacaBar,
   AlpacaClock,
+  AlpacaFillActivity,
   AlpacaOrder,
   AlpacaPosition,
   AlpacaQuote,
@@ -17,6 +18,7 @@ import type {
   TapeTrade,
   TickDirection,
   Timeframe,
+  TradeGroup,
   TradeUpdateNotice,
   UpstreamStatus,
 } from '../../shared/types.js';
@@ -24,6 +26,7 @@ import { MarketWsManager } from './alpaca/marketWs.js';
 import { AlpacaApiError, alpacaRest } from './alpaca/restClient.js';
 import { TradeWsManager } from './alpaca/tradeWs.js';
 import { CandleAggregator } from './candleAggregator.js';
+import { buildTradeGroups, tagOrderSource } from './tradeModel.js';
 import {
   ROOT_ENV_PATH,
   config,
@@ -51,6 +54,8 @@ export class MarketHub {
   private positions: AlpacaPosition[] = [];
   private orders: AlpacaOrder[] = [];
   private allOrders: AlpacaOrder[] = [];
+  private fills: AlpacaFillActivity[] = [];
+  private tradeGroups: TradeGroup[] = [];
   private clock: AlpacaClock | null = null;
   private lastWarning: string | null = null;
 
@@ -202,6 +207,7 @@ export class MarketHub {
       positions: this.positions,
       orders: this.orders,
       allOrders: this.allOrders,
+      tradeGroups: this.tradeGroups,
       clock: this.clock,
       status: this.getStatus(),
       warning: this.lastWarning,
@@ -676,25 +682,42 @@ export class MarketHub {
     return 'neutral';
   }
 
+  getTradeGroups(symbol?: string): TradeGroup[] {
+    if (!symbol) return this.tradeGroups;
+    const norm = normalizeSymbol(symbol).symbol;
+    return this.tradeGroups.filter((g) => g.symbol === norm);
+  }
+
   private async refreshAccountData(): Promise<void> {
     if (!config.isConfigured) return;
     try {
-      const [account, positions, openOrders, allOrders] = await Promise.all([
+      const [account, positions, openOrders, allOrders, fills] = await Promise.all([
         alpacaRest.getAccount(),
         alpacaRest.getPositions(),
         alpacaRest.getOrders('open', 100),
-        alpacaRest.getOrders('all', 250),
+        alpacaRest.getAllOrdersPaginated(config.maxOrderHistory),
+        alpacaRest.getFillActivities().catch(() => [] as AlpacaFillActivity[]),
       ]);
       this.account = account;
       this.positions = positions;
-      this.orders = openOrders;
-      this.allOrders = allOrders;
+      this.orders = openOrders.map((o) => ({
+        ...o,
+        source: tagOrderSource(o, config.grokOrderPrefix),
+      }));
+      this.allOrders = allOrders.map((o) => ({
+        ...o,
+        source: tagOrderSource(o, config.grokOrderPrefix),
+      }));
+      this.fills = fills;
+      this.tradeGroups = buildTradeGroups(this.allOrders, this.fills, config.grokOrderPrefix);
+      this.broadcast({ type: 'trade_model', tradeGroups: this.tradeGroups });
       this.syncMarketSubscriptions();
     } catch (err) {
+      console.error('[Hub] refreshAccountData error:', err instanceof Error ? err.message : err);
       const message =
         err instanceof AlpacaApiError
-          ? err.message
-          : 'Failed to fetch Alpaca account/positions';
+          ? 'שגיאה בטעינת נתוני החשבון והפקודות מ-Alpaca.'
+          : 'שגיאה בטעינת נתוני החשבון והפוזיציות.';
       this.broadcast({ type: 'error', message });
     }
   }

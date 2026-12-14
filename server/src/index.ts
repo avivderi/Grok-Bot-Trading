@@ -94,6 +94,44 @@ app.get('/api/orders', async (req, res) => {
   }
 });
 
+app.get('/api/fills', async (req, res) => {
+  const symbol = req.query.symbol ? String(req.query.symbol).trim().toUpperCase() : undefined;
+  const after = req.query.after ? String(req.query.after).trim() : undefined;
+  try {
+    const fills = await alpacaRest.getFillActivities(after);
+    const filtered = symbol ? fills.filter((f) => f.symbol.toUpperCase() === symbol) : fills;
+    res.json(filtered);
+  } catch (err) {
+    const { status, message } = sanitizeApiError(err);
+    res.status(status).json({ error: message });
+  }
+});
+
+app.get('/api/symbols', async (req, res) => {
+  const q = String(req.query.q || '').trim().toUpperCase();
+  try {
+    const assets = await alpacaRest.getActiveAssets();
+    const matches = assets
+      .filter((a) => a.tradable && (!q || a.symbol.toUpperCase().includes(q) || a.name.toUpperCase().includes(q)))
+      .slice(0, 30)
+      .map((a) => ({
+        symbol: a.symbol,
+        name: a.name,
+        exchange: a.exchange,
+        assetClass: a.class,
+      }));
+    res.json(matches);
+  } catch (err) {
+    const { status, message } = sanitizeApiError(err);
+    res.status(status).json({ error: message });
+  }
+});
+
+app.get('/api/trade-model', (req, res) => {
+  const symbol = req.query.symbol ? String(req.query.symbol).trim().toUpperCase() : undefined;
+  res.json(hub.getTradeGroups(symbol));
+});
+
 const server = http.createServer(app);
 const wss = new WebSocketServer({
   server,

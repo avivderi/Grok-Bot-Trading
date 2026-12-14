@@ -22,6 +22,8 @@ export interface ServerConfig {
   cryptoLoc: string;
   mode: TradingMode;
   allowLiveView: boolean;
+  maxOrderHistory: number;
+  grokOrderPrefix: string;
   isConfigured: boolean;
 }
 
@@ -105,6 +107,8 @@ function computeServerConfig(): ServerConfig {
     cryptoLoc: stripSurroundingQuotes(process.env.ALPACA_CRYPTO_LOC || '') || 'us',
     mode,
     allowLiveView: stripSurroundingQuotes(process.env.ALLOW_LIVE_VIEW || '').toLowerCase() === 'true',
+    maxOrderHistory: Math.min(Math.max(Number(process.env.MAX_ORDER_HISTORY || 2000), 50), 10000),
+    grokOrderPrefix: stripSurroundingQuotes(process.env.GROK_ORDER_PREFIX || ''),
     isConfigured,
   };
 }

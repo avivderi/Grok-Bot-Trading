@@ -81,7 +81,7 @@ export interface AlpacaOrder {
   qty: string | null;
   filled_qty: string;
   filled_avg_price: string | null;
-  order_class: string;
+  order_class: 'simple' | 'bracket' | 'oco' | 'oto' | string;
   order_type?: string;
   type: string;
   side: 'buy' | 'sell';
@@ -90,6 +90,85 @@ export interface AlpacaOrder {
   stop_price: string | null;
   status: string;
   extended_hours: boolean;
+  legs?: AlpacaOrder[];
+  parent_order_id?: string | null;
+  trail_percent?: string | null;
+  trail_price?: string | null;
+  hwm?: string | null;
+  position_intent?: string | null;
+  replaced_by?: string | null;
+  source?: 'grok' | 'manual';
+}
+
+export interface AlpacaFillActivity {
+  id: string;
+  activity_type: 'FILL' | string;
+  transaction_time: string;
+  type: 'fill' | 'partial_fill' | string;
+  price: string;
+  qty: string;
+  side: 'buy' | 'sell';
+  symbol: string;
+  leaves_qty: string;
+  order_id: string;
+  cum_qty: string;
+  order_status: string;
+}
+
+export interface AlpacaAsset {
+  id: string;
+  class: 'us_equity' | 'crypto' | string;
+  exchange: string;
+  symbol: string;
+  name: string;
+  status: string;
+  tradable: boolean;
+  marginable?: boolean;
+  shortable?: boolean;
+  fractionable?: boolean;
+}
+
+export interface TradeGroup {
+  id: string;
+  symbol: string;
+  side: 'long' | 'short';
+  status: 'pending' | 'open' | 'closed' | 'canceled';
+  source?: 'grok' | 'manual';
+  entry: {
+    orderId: string;
+    type: string;
+    limit?: number;
+    fillPrice?: number;
+    qty: number;
+    time?: string;
+  };
+  stop?: {
+    orderId: string;
+    price: number;
+    limit?: number;
+    status: string;
+  };
+  target?: {
+    orderId: string;
+    price: number;
+    status: string;
+  };
+  exit?: {
+    fillPrice: number;
+    qty: number;
+    time: string;
+    reason: 'target' | 'stop' | 'manual' | 'other';
+  };
+  pnl?: {
+    abs: number;
+    pct: number;
+    rMultiple?: number;
+  };
+  trailing?: {
+    percent?: number;
+    price?: number;
+    hwm?: number;
+  };
 }
 
 export interface AlpacaClock {
@@ -258,6 +337,7 @@ export type ClientWsMessage =
 
 // Server -> Client WebSocket messages
 export type ServerWsMessage =
+  | { type: 'trade_model'; tradeGroups: TradeGroup[] }
   | {
       type: 'init';
       symbol: string;
@@ -270,6 +350,7 @@ export type ServerWsMessage =
       positions: AlpacaPosition[];
       orders: AlpacaOrder[];
       allOrders: AlpacaOrder[];
+      tradeGroups?: TradeGroup[];
       clock: AlpacaClock | null;
       status: UpstreamStatus;
       warning?: string | null;

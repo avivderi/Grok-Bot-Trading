@@ -1,7 +1,9 @@
 import type {
   AlpacaAccount,
+  AlpacaAsset,
   AlpacaBar,
   AlpacaClock,
+  AlpacaFillActivity,
   AlpacaOrder,
   AlpacaPortfolioHistory,
   AlpacaPosition,
@@ -12,6 +14,8 @@ import type {
   Timeframe,
 } from '../../../shared/types.js';
 import { config, timeframeToSeconds } from '../config.js';
+
+let assetsCache: { data: AlpacaAsset[]; fetchedAt: number } | null = null;
 
 export class AlpacaApiError extends Error {
   status: number;
@@ -68,15 +72,86 @@ export const alpacaRest = {
     return alpacaFetch<AlpacaPosition[]>(`${config.tradingBaseUrl}/v2/positions`);
   },
 
-  async getOrders(status: 'open' | 'closed' | 'all' = 'open', limit = 100): Promise<AlpacaOrder[]> {
+  async getOrders(status: 'open' | 'closed' | 'all' = 'open', limit = 100, until?: string): Promise<AlpacaOrder[]> {
     const params = new URLSearchParams({
       status,
       limit: String(limit),
       direction: 'desc',
+      nested: 'true',
     });
+    if (until) params.set('until', until);
     return alpacaFetch<AlpacaOrder[]>(
       `${config.tradingBaseUrl}/v2/orders?${params.toString()}`,
     );
+  },
+
+  async getAllOrdersPaginated(maxOrders = config.maxOrderHistory): Promise<AlpacaOrder[]> {
+    const all: AlpacaOrder[] = [];
+    const seen = new Set<string>();
+    let until: string | undefined;
+
+    while (all.length < maxOrders) {
+      const batchLimit = Math.min(500, maxOrders - all.length);
+      const batch = await this.getOrders('all', batchLimit, until);
+      if (batch.length === 0) break;
+
+      let added = 0;
+      for (const ord of batch) {
+        if (!seen.has(ord.id)) {
+          seen.add(ord.id);
+          all.push(ord);
+          added++;
+        }
+      }
+      if (batch.length < batchLimit || added === 0) break;
+
+      const last = batch[batch.length - 1];
+      const lastTs = last.submitted_at || last.created_at;
+      if (!lastTs) break;
+      const prevMs = new Date(lastTs).getTime() - 1;
+      if (!Number.isFinite(prevMs)) break;
+      until = new Date(prevMs).toISOString();
+    }
+
+    return all;
+  },
+
+  async getFillActivities(after?: string, maxItems = 500): Promise<AlpacaFillActivity[]> {
+    const fills: AlpacaFillActivity[] = [];
+    let pageToken: string | undefined;
+
+    while (fills.length < maxItems) {
+      const params = new URLSearchParams({
+        direction: 'desc',
+        page_size: String(Math.min(100, maxItems - fills.length)),
+      });
+      if (after) params.set('after', after);
+      if (pageToken) params.set('page_token', pageToken);
+
+      const batch = await alpacaFetch<AlpacaFillActivity[]>(
+        `${config.tradingBaseUrl}/v2/account/activities/FILL?${params.toString()}`,
+      );
+      if (!Array.isArray(batch) || batch.length === 0) break;
+      fills.push(...batch);
+      if (batch.length < 100) break;
+      pageToken = batch[batch.length - 1]?.id;
+      if (!pageToken) break;
+    }
+
+    return fills;
+  },
+
+  async getActiveAssets(): Promise<AlpacaAsset[]> {
+    const now = Date.now();
+    if (assetsCache && now - assetsCache.fetchedAt < 6 * 3600 * 1000) {
+      return assetsCache.data;
+    }
+    const data = await alpacaFetch<AlpacaAsset[]>(
+      `${config.tradingBaseUrl}/v2/assets?status=active`,
+    );
+    const list = Array.isArray(data) ? data : [];
+    assetsCache = { data: list, fetchedAt: now };
+    return list;
   },
 
   async getClock(): Promise<AlpacaClock> {
