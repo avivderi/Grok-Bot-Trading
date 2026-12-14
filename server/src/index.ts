@@ -120,6 +120,14 @@ wss.on('connection', (ws) => {
 });
 
 async function bootstrap(): Promise<void> {
+  if (config.mode === 'live' && !config.allowLiveView) {
+    console.error(
+      '[Alpaca Terminal Server] REFUSED TO START: APCA_API_BASE_URL points to LIVE trading, but ALLOW_LIVE_VIEW is not set to "true" in .env.\n' +
+        'סירוב עלייה: כתובת ה-API מצביעה על חשבון אמיתי (Live), אך ALLOW_LIVE_VIEW=true לא הוגדר ב-.env.',
+    );
+    process.exit(1);
+  }
+
   await hub.start();
 
   server.listen(config.port, '127.0.0.1', () => {

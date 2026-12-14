@@ -21,6 +21,7 @@ export interface ServerConfig {
   stockFeed: 'iex' | 'sip';
   cryptoLoc: string;
   mode: TradingMode;
+  allowLiveView: boolean;
   isConfigured: boolean;
 }
 
@@ -103,6 +104,7 @@ function computeServerConfig(): ServerConfig {
     stockFeed,
     cryptoLoc: stripSurroundingQuotes(process.env.ALPACA_CRYPTO_LOC || '') || 'us',
     mode,
+    allowLiveView: stripSurroundingQuotes(process.env.ALLOW_LIVE_VIEW || '').toLowerCase() === 'true',
     isConfigured,
   };
 }

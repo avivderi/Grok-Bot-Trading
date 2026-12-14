@@ -1,5 +1,5 @@
-import { memo, useState } from 'react';
-import { CheckCircle2, Lock, ShieldAlert, ToggleRight } from 'lucide-react';
+import { memo } from 'react';
+import { Lock, ShieldAlert, ToggleRight } from 'lucide-react';
 import type { TradingMode } from '../../../shared/types';
 
 interface ModeScreenProps {
@@ -11,23 +11,6 @@ export const ModeScreen = memo(function ModeScreen({
   mode,
   onGoToSettings,
 }: ModeScreenProps) {
-  const [ackRisk, setAckRisk] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('grok_live_ack') === 'true';
-    } catch {
-      return false;
-    }
-  });
-
-  const handleAckToggle = (checked: boolean) => {
-    setAckRisk(checked);
-    try {
-      localStorage.setItem('grok_live_ack', checked ? 'true' : 'false');
-    } catch {
-      // ignore
-    }
-  };
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <div className="page-header">
@@ -91,47 +74,39 @@ export const ModeScreen = memo(function ModeScreen({
         </div>
       </section>
 
-      {/* Personal Live Readiness Checklist (L1-L3) */}
+      {/* Read-Only & Live Mode Safety */}
       <section className="card">
         <div className="card-header">
           <h2 className="card-title">
-            {ackRisk ? <CheckCircle2 size={18} color="#15715f" /> : <Lock size={18} />}
-            <span>הכנה למעבר ללייב (הצהרת סיכון קצרה)</span>
+            <Lock size={18} />
+            <span>אבטחת מצב קריאה בלבד (Read-Only) ומצב אמיתי (Live)</span>
           </h2>
+          <span className={`mode-pill ${mode}`}>
+            {mode === 'live' ? 'LIVE פעיל' : 'PAPER (דמו)'}
+          </span>
         </div>
 
         <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
             <ShieldAlert size={20} color="#b3402f" style={{ flexShrink: 0, marginTop: 2 }} />
             <div>
-              <strong>אחריות מלאה וקריאה בלבד:</strong> הדשבורד מציג נתונים בלבד ואינו מבצע,
-              מאשר או עוצר פקודות. את האסטרטגיה, המגבלות ומפתחות ה-Live שמקבל סוכן Grok אתה
-              מגדיר באחריותך הבלעדית.
+              <strong>קריאה בלבד (Read-Only):</strong> הדשבורד מציג נתונים בלבד ואינו מבצע,
+              משנה, מאשר או מבטל פקודות ב-Alpaca. השרת חוסם כל קריאה שאינה <code className="num">GET</code>.
             </div>
           </div>
 
-          <label
+          <div
+            className="card-cream"
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
               padding: '12px 14px',
               borderRadius: 10,
-              background: ackRisk ? 'var(--green-bg)' : 'var(--cream)',
-              border: '1px solid var(--cream-border)',
-              cursor: 'pointer',
+              fontSize: '0.875rem',
             }}
           >
-            <input
-              type="checkbox"
-              checked={ackRisk}
-              onChange={(e) => handleAckToggle(e.target.checked)}
-              style={{ width: 17, height: 17, accentColor: '#0a332c' }}
-            />
-            <span>
-              אני מאשר כי בדקתי את פעילות הסוכן בדמו ומבין שמסחר במצב אמיתי כרוך בסיכון להפסד כספי.
-            </span>
-          </label>
+            כדי להפעיל את השרת מול חשבון <strong>Live</strong> יש להגדיר במפורש{' '}
+            <code className="num">ALLOW_LIVE_VIEW=true</code> בקובץ <code className="num">.env</code>.
+            ללא דגל זה, השרת יסרב לעלות במצב Live.
+          </div>
 
           <div>
             <button type="button" className="btn-secondary" onClick={onGoToSettings}>

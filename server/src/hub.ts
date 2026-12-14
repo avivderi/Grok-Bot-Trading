@@ -87,6 +87,26 @@ export class MarketHub {
 
     await this.refreshAccountData();
     await this.refreshClock();
+
+    // Smart default symbol: largest open position -> most recent filled order -> env default
+    if (this.positions.length > 0) {
+      const largest = [...this.positions].sort(
+        (a, b) => Math.abs(Number(b.market_value || 0)) - Math.abs(Number(a.market_value || 0)),
+      )[0];
+      if (largest?.symbol) {
+        const norm = normalizeSymbol(largest.symbol);
+        this.activeSymbol = norm.symbol;
+        this.activeAssetClass = norm.assetClass;
+      }
+    } else {
+      const latestFilled = this.allOrders.find((o) => o.status === 'filled' && o.symbol);
+      if (latestFilled?.symbol) {
+        const norm = normalizeSymbol(latestFilled.symbol);
+        this.activeSymbol = norm.symbol;
+        this.activeAssetClass = norm.assetClass;
+      }
+    }
+
     this.tradeWs.connect();
     await this.loadSymbolAndSubscribe(this.activeSymbol, this.activeTimeframe);
   }
