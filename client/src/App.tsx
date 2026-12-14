@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BellRing,
@@ -15,12 +15,13 @@ import {
   X,
 } from 'lucide-react';
 import { ChartWorkspace } from './components/ChartWorkspace';
-import { HelpScreen } from './components/HelpScreen';
-import { ModeScreen } from './components/ModeScreen';
-import { OrdersScreen } from './components/OrdersScreen';
-import { OverviewScreen } from './components/OverviewScreen';
-import { PositionsPanel } from './components/PositionsPanel';
-import { SettingsScreen } from './components/SettingsScreen';
+
+const HelpScreen = lazy(() => import('./components/HelpScreen').then((m) => ({ default: m.HelpScreen })));
+const ModeScreen = lazy(() => import('./components/ModeScreen').then((m) => ({ default: m.ModeScreen })));
+const OrdersScreen = lazy(() => import('./components/OrdersScreen').then((m) => ({ default: m.OrdersScreen })));
+const OverviewScreen = lazy(() => import('./components/OverviewScreen').then((m) => ({ default: m.OverviewScreen })));
+const PositionsPanel = lazy(() => import('./components/PositionsPanel').then((m) => ({ default: m.PositionsPanel })));
+const SettingsScreen = lazy(() => import('./components/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
 import { useMarketSocket } from './hooks/useMarketSocket';
 import {
   formatPrice,
@@ -320,6 +321,7 @@ export default function App() {
             />
           )}
 
+          <Suspense fallback={<div className="card" style={{ padding: 24 }}>טוען מסך...</div>}>
           {activeScreen === 'overview' && (
             <OverviewScreen
               mode={mode}
@@ -366,6 +368,7 @@ export default function App() {
           )}
 
           {activeScreen === 'help' && <HelpScreen />}
+          </Suspense>
         </main>
       </div>
     </div>
