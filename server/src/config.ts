@@ -117,6 +117,21 @@ function computeServerConfig(): ServerConfig {
 
 export const config: ServerConfig = computeServerConfig();
 
+export function logAuthDiagnostics(): { keyModeMismatch: boolean } {
+  const envSource = fs.existsSync(ROOT_ENV_PATH) ? ROOT_ENV_PATH : 'process.env';
+  const prefix = config.alpacaKeyId ? config.alpacaKeyId.slice(0, 2).toUpperCase() : 'NONE';
+  const isPaperKey = prefix === 'PK';
+  const isLiveKey = prefix === 'AK';
+  const keyModeMismatch =
+    config.isConfigured &&
+    ((config.mode === 'paper' && isLiveKey) || (config.mode === 'live' && isPaperKey));
+
+  console.log(
+    `[Auth Diagnostics] env=${envSource} | baseUrl=${config.tradingBaseUrl} | mode=${config.mode} | keyPrefix=${prefix} | match=${!keyModeMismatch}`,
+  );
+  return { keyModeMismatch };
+}
+
 export function reloadConfig(): ServerConfig {
   const fresh = computeServerConfig();
   Object.assign(config, fresh);
