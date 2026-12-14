@@ -47,6 +47,7 @@ interface ChartWorkspaceProps {
   allOrders: AlpacaOrder[];
   candles: CandlePoint[];
   hasCandles: boolean;
+  configured: boolean;
   onSelectSymbol: (symbol: string) => void;
   onChangeTimeframe: (tf: Timeframe) => void;
   subscribeChartListener: (listener: ChartListener) => () => void;
@@ -118,6 +119,7 @@ export const ChartWorkspace = memo(function ChartWorkspace({
   allOrders,
   candles,
   hasCandles,
+  configured,
   onSelectSymbol,
   onChangeTimeframe,
   subscribeChartListener,
@@ -127,6 +129,22 @@ export const ChartWorkspace = memo(function ChartWorkspace({
   const [sideTab, setSideTab] = useState<'grok' | 'tape'>('grok');
   const [selectedTradeId, setSelectedTradeId] = useState<string | null>(null);
   const [showDemoPreview, setShowDemoPreview] = useState<boolean>(false);
+  const [chartEngine, setChartEngine] = useState<'grok' | 'tradingview'>(() => {
+    try {
+      const saved = localStorage.getItem('grok_chart_engine');
+      return saved === 'tradingview' ? 'tradingview' : 'grok';
+    } catch {
+      return 'grok';
+    }
+  });
+  const handleChangeChartEngine = (engine: 'grok' | 'tradingview') => {
+    setChartEngine(engine);
+    try {
+      localStorage.setItem('grok_chart_engine', engine);
+    } catch {
+      // ignore
+    }
+  };
 
   const allRealTrades = useMemo(() => buildTradesFromOrders(allOrders), [allOrders]);
 
@@ -298,6 +316,9 @@ export const ChartWorkspace = memo(function ChartWorkspace({
           symbol={symbol}
           timeframe={timeframe}
           hasCandles={hasCandles}
+          configured={configured}
+          chartEngine={chartEngine}
+          onChangeChartEngine={handleChangeChartEngine}
           trades={displayedTrades}
           position={activePosition}
           openOrders={symbolOpenOrders}

@@ -309,28 +309,6 @@ export class MarketWsManager extends EventEmitter {
     this.stockFeed.reconnect();
   }
 
-  reconnect(): void {
-    this.clearReconnectTimer();
-    this.reconnectAttempt = 0;
-    this.authenticated = false;
-    this.activeSymbols.clear();
-    if (this.ws) {
-      const old = this.ws;
-      this.ws = null;
-      try {
-        old.removeAllListeners();
-        old.close();
-      } catch {
-        // ignore
-      }
-    }
-    if (this.desiredSymbols.size > 0 && config.isConfigured && !this.disposed) {
-      this.connect();
-    } else if (!config.isConfigured) {
-      this.updateStatus('disconnected', null);
-    }
-  }
-
   dispose(): void {
     this.cryptoFeed.dispose();
     this.stockFeed.dispose();

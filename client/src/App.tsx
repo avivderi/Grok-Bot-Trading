@@ -311,6 +311,7 @@ export default function App() {
               allOrders={allOrders}
               candles={candles}
               hasCandles={hasCandles}
+              configured={upstreamStatus?.configured ?? false}
               onSelectSymbol={switchSymbol}
               onChangeTimeframe={switchTimeframe}
               subscribeChartListener={subscribeChartListener}

@@ -10,6 +10,7 @@ node_modules/
 dist/
 server/dist/
 client/dist/
+*.tsbuildinfo
 
 # Logs & OS files
 *.log
