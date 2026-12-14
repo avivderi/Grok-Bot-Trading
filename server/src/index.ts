@@ -1,24 +1,63 @@
 import http from 'node:http';
 import cors from 'cors';
 import express from 'express';
+import rateLimit from 'express-rate-limit';
+import helmet from 'helmet';
 import { WebSocketServer } from 'ws';
 import type { PortfolioPeriod } from '../../shared/types.js';
 import { AlpacaApiError, alpacaRest } from './alpaca/restClient.js';
 import { config } from './config.js';
 import { MarketHub } from './hub.js';
 
+function sanitizeApiError(err: unknown): { status: number; message: string } {
+  console.error('[API Error]', err instanceof Error ? err.message : err);
+  if (err instanceof AlpacaApiError) {
+    if (err.status === 401 || err.status === 403) {
+      return { status: err.status, message: 'שגיאת אימות מול Alpaca. בדוק את מפתחות ה-API.' };
+    }
+    if (err.status === 429) {
+      return { status: 429, message: 'חריגה ממגבלת הבקשות של Alpaca. נסה שוב בעוד רגע.' };
+    }
+    if (err.status === 404) {
+      return { status: 404, message: 'הנתון המבוקש לא נמצא ב-Alpaca.' };
+    }
+    return { status: err.status >= 400 && err.status < 600 ? err.status : 502, message: 'שגיאה בתקשורת מול Alpaca.' };
+  }
+  return { status: 500, message: 'שגיאה פנימית בשרת.' };
+}
+
 const app = express();
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'", 'https://s3.tradingview.com'],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+        frameSrc: ["'self'", 'https://*.tradingview.com', 'https://s3.tradingview.com'],
+        imgSrc: ["'self'", 'data:', 'https://*.tradingview.com'],
+        connectSrc: ["'self'", 'ws://127.0.0.1:*', 'ws://localhost:*'],
+      },
+    },
+  }),
+);
 app.use(cors({ origin: config.clientOrigin }));
 app.use(express.json());
+app.use(
+  '/api',
+  rateLimit({
+    windowMs: 60 * 1000,
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'יותר מדי בקשות. נסה שוב בעוד דקה.' },
+  }),
+);
 
 const hub = new MarketHub();
 
 app.get('/api/health', (_req, res) => {
-  res.json(hub.getHealthSnapshot());
-});
-
-app.post('/api/reload-env', async (_req, res) => {
-  await hub.reloadCredentials();
   res.json(hub.getHealthSnapshot());
 });
 
@@ -33,8 +72,7 @@ app.get('/api/portfolio-history', async (req, res) => {
     const history = await alpacaRest.getPortfolioHistory(period);
     res.json(history);
   } catch (err) {
-    const status = err instanceof AlpacaApiError ? err.status : 500;
-    const message = err instanceof Error ? err.message : 'Failed to fetch portfolio history';
+    const { status, message } = sanitizeApiError(err);
     res.status(status).json({ error: message });
   }
 });
@@ -51,14 +89,31 @@ app.get('/api/orders', async (req, res) => {
     const orders = await alpacaRest.getOrders(status, limit);
     res.json(orders);
   } catch (err) {
-    const code = err instanceof AlpacaApiError ? err.status : 500;
-    const message = err instanceof Error ? err.message : 'Failed to fetch orders';
+    const { status: code, message } = sanitizeApiError(err);
     res.status(code).json({ error: message });
   }
 });
 
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({
+  server,
+  path: '/ws',
+  maxPayload: 4096,
+  verifyClient: (info, done) => {
+    const origin = info.origin;
+    if (origin) {
+      if (origin === config.clientOrigin) {
+        done(true);
+      } else {
+        done(false, 403, 'Forbidden origin');
+      }
+      return;
+    }
+    const addr = info.req.socket.remoteAddress || '';
+    const isLoopback = addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+    done(isLoopback, isLoopback ? undefined : 403, isLoopback ? undefined : 'Forbidden');
+  },
+});
 
 wss.on('connection', (ws) => {
   hub.addClient(ws);
@@ -67,9 +122,9 @@ wss.on('connection', (ws) => {
 async function bootstrap(): Promise<void> {
   await hub.start();
 
-  server.listen(config.port, () => {
+  server.listen(config.port, '127.0.0.1', () => {
     console.log(
-      `[Alpaca Terminal Server] Listening on http://localhost:${config.port} (mode=${config.mode}, configured=${config.isConfigured})`,
+      `[Alpaca Terminal Server] Listening on http://127.0.0.1:${config.port} (mode=${config.mode}, configured=${config.isConfigured})`,
     );
   });
 }

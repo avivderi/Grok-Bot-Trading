@@ -189,12 +189,35 @@ export class MarketHub {
 
     ws.on('message', (raw) => {
       try {
-        const msg = JSON.parse(raw.toString()) as ClientWsMessage;
-        void this.handleClientMessage(ws, msg);
+        const parsed = JSON.parse(raw.toString()) as unknown;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          this.sendToClient(ws, { type: 'error', message: 'הודעה לא תקינה מהלקוח' });
+          return;
+        }
+        const msg = parsed as Record<string, unknown>;
+        const allowedTypes = new Set(['subscribe', 'set_timeframe', 'refresh_account', 'ping']);
+        if (typeof msg.type !== 'string' || !allowedTypes.has(msg.type)) {
+          this.sendToClient(ws, { type: 'error', message: 'סוג הודעה לא נתמך' });
+          return;
+        }
+        if (msg.type === 'subscribe') {
+          if (typeof msg.symbol !== 'string' || !/^[A-Z0-9./\-]{1,15}$/.test(msg.symbol.trim().toUpperCase())) {
+            this.sendToClient(ws, { type: 'error', message: 'סימול לא תקין' });
+            return;
+          }
+        }
+        if (msg.type === 'set_timeframe' || (msg.type === 'subscribe' && msg.timeframe !== undefined)) {
+          const allowedTf = new Set(['1m', '5m', '15m', '1h', '1d']);
+          if (typeof msg.timeframe !== 'string' || !allowedTf.has(msg.timeframe)) {
+            this.sendToClient(ws, { type: 'error', message: 'טווח זמן לא תקין' });
+            return;
+          }
+        }
+        void this.handleClientMessage(ws, parsed as ClientWsMessage);
       } catch {
         this.sendToClient(ws, {
           type: 'error',
-          message: 'Invalid JSON message from client',
+          message: 'הודעת JSON לא תקינה מהלקוח',
         });
       }
     });
