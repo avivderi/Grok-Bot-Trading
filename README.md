@@ -1,38 +1,48 @@
-# Alpaca Live Terminal — מסוף שוק ופוזיציות בזמן אמת
+# Grok Bot Trading — דשבורד אישי (קריאה בלבד)
 
-אפליקציית Full-Stack מקומית המתחברת ל-Alpaca Trading & Market Data APIs ומציגה בזמן אמת:
-- גרף מחירים חלק בסגנון TradingView (`lightweight-charts` v5) המתעדכן מכל טיק (`series.update()`).
-- מד תנודות ו"פיפס" חי (`Bid / Ask`, `Spread`, כיוון תנועה, ושינוי יומי).
-- רשימת עסקאות אחרונות (`Live Tape`).
-- פוזיציות פתוחות (`Positions`) ופקודות פתוחות (`Open Orders`) עם חישוב `Unrealized P&L` בזמן אמת ועדכוני מסחר חיים (`trade_updates`).
+דשבורד אישי בזמן אמת למעקב אחר פעילות בוט המסחר **Grok** בחשבון ה-**Alpaca** שלך.
+המערכת היא **Read-Only לחלוטין** — אין אפשרות לשלוח, לערוך או לבטל פקודות דרך הדשבורד.
 
-## הגדרת משתני סביבה (`.env`)
+## הפעלה מהירה
 
-העתיקו את `.env.example` לקובץ `.env` בתיקיית השורש ומלאו את הפרטים:
+1. העתק את קובץ ההגדרות ומלא את מפתחות ה-API שלך:
+   ```bash
+   cp .env.example .env
+   ```
+2. התקן תלויות ובנה:
+   ```bash
+   npm run install:all
+   npm run build
+   ```
+3. הפעל במצב פיתוח (שרת + לקוח):
+   ```bash
+   npm run dev
+   ```
+4. פתח בדפדפן: `http://localhost:5173`
 
-```bash
-cp .env.example .env
-```
+## משתני סביבה (`.env`)
 
-- `APCA_API_KEY_ID` — מפתח ה-API של Alpaca (לצורך בדיקה מומלץ מפתח **Paper Trading**).
-- `APCA_API_SECRET_KEY` — המפתח הסודי של Alpaca (נשמר בשרת Node בלבד ולעולם אינו נשלח לדפדפן).
-- `APCA_API_BASE_URL` — כתובת בסיס לחשבון:
-  - `https://paper-api.alpaca.markets` עבור **Paper**
-  - `https://api.alpaca.markets` עבור **Live**
-- `ALPACA_STOCK_FEED` — `iex` (חינמי) או `sip` (לבעלי מנוי נתונים).
-- `ALPACA_CRYPTO_LOC` — `us` (ברירת מחדל), `us-1` או `eu-1`.
+- `APCA_API_KEY_ID` / `APCA_API_SECRET_KEY` — מפתחות Alpaca (נשמרים בשרת בלבד, לעולם לא נשלחים לדפדפן).
+- `APCA_API_BASE_URL` — כתובת ה-API (`https://paper-api.alpaca.markets` לדמו, `https://api.alpaca.markets` ללייב).
+- `ALLOW_LIVE_VIEW` — חייב להיות `true` כדי לאפשר לשרת לעלות מול חשבון Live.
+- `MAX_ORDER_HISTORY` — מקסימום פקודות היסטוריות לטעינה (ברירת מחדל: `2000`).
+- `GROK_ORDER_PREFIX` — קידומת אופציונלית לזיהוי פקודות Grok לפי `client_order_id` (ריק = כל הפקודות משויכות ל-Grok).
 
-## התקנה והרצה בטרמינל
+## מודל האבטחה
 
-```bash
-# 1. התקנת חבילות (שורש, שרת ולקוח)
-npm install
-npm --prefix server install
-npm --prefix client install
+- **Loopback בלבד**: השרת מאזין אך ורק על `127.0.0.1` ואינו נגיש מהרשת המקומית.
+- **Read-Only מוחלט**: אין שום קריאת `POST/PUT/PATCH/DELETE` מול Alpaca (נבדק אוטומטית ע"י `npm run check:readonly`).
+- **WebSocket מוגן**: בדיקת `Origin` ב-`verifyClient`, הגבלת גודל הודעה ל-4KB ואימות סכמה קשיח.
+- **CSP + Rate Limit**: הגדרת `helmet` והגבלת קצב של 60 בקשות לדקה על `/api/*`.
 
-# 2. הרצת השרת והלקוח במקביל במצב פיתוח
-npm run dev
-```
+## קיבוץ עסקאות (Bracket מול Crypto)
 
-- ממשק המשתמש: `http://localhost:5173`
-- שרת ה-API וה-WebSocket המקומי: `http://localhost:4000` (`GET /api/health`, `WS /ws`)
+- **מניות (Bracket / OCO / OTO)**: השרת טוען פקודות עם `nested=true` ומקשר אוטומטית בין פקודת הכניסה לרגלי ה-Take Profit וה-Stop Loss.
+- **קריפטו**: מאחר ש-Alpaca אינה תומכת ב-Bracket בקריפטו, השרת משייך פקודות יציאה פתוחות (`limit` / `stop`) על אותו סימול כרגלי יעד וסטופ של הפוזיציה הפתוחה.
+
+## סקריפטים שימושיים
+
+- `npm run build` — בניית שרת ולקוח
+- `npm test` — הרצת בדיקות היחידה (`vitest`)
+- `npm run check:readonly` — וידוא שאין קריאות כתיבה ל-Alpaca
+- `npm run typecheck` — בדיקת טיפוסים מלאה
