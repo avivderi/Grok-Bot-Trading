@@ -16,6 +16,7 @@ export class TradeWsManager extends EventEmitter {
   private status: StreamConnectionStatus = 'disconnected';
   private lastError: string | null = null;
   private reconnectAttempt = 0;
+  private authFailed = false;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private disposed = false;
 
@@ -72,9 +73,8 @@ export class TradeWsManager extends EventEmitter {
             },
           });
         } else {
-          const message = String(msg.data?.message || 'Unauthorized trading stream');
-          this.updateStatus('error', message);
-          this.reconnectAttempt = 5;
+          this.authFailed = true;
+          this.updateStatus('error', 'הזדהות נכשלה — עדכן מפתחות');
           ws.close();
         }
         return;
@@ -106,6 +106,7 @@ export class TradeWsManager extends EventEmitter {
   reconnect(): void {
     this.clearReconnectTimer();
     this.reconnectAttempt = 0;
+    this.authFailed = false;
     if (this.ws) {
       const old = this.ws;
       this.ws = null;
@@ -143,6 +144,7 @@ export class TradeWsManager extends EventEmitter {
   }
 
   private scheduleReconnect(reason: string): void {
+    if (this.disposed || !config.isConfigured || this.authFailed) return;
     this.clearReconnectTimer();
     const attempt = this.reconnectAttempt++;
     const baseMs = Math.min(1000 * 2 ** attempt, 30_000);
